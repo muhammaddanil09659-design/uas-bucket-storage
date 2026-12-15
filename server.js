@@ -10,7 +10,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static('public'));
 
-// 5 Bucket sesuai soal
 const bucketsConfig = {
     'bucket-akademik': ['Data_Mahasiswa', 'Data_Nilai', 'Kartu_Rencana_Studi', 'Transkrip_Nilai'],
     'bucket-dosen': ['Data_Dosen', 'RPS', 'Materi_Pengajaran'],
@@ -19,61 +18,47 @@ const bucketsConfig = {
     'bucket-arsip': ['Arsip_2025', 'Arsip_2026']
 };
 
-const baseUploadDir = path.join(__dirname, 'uploads');
+const baseUploadDir = process.env.VERCEL ? '/tmp/uploads' : path.join(__dirname, 'uploads');
 const tempDir = path.join(baseUploadDir, 'temp');
 
-if (!fs.existsSync(baseUploadDir)) fs.mkdirSync(baseUploadDir, { recursive: true });
-if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-
-for (const [bucket, folders] of Object.entries(bucketsConfig)) {
-    const bucketPath = path.join(baseUploadDir, bucket);
-    if (!fs.existsSync(bucketPath)) fs.mkdirSync(bucketPath, { recursive: true });
-    for (const folder of folders) {
-        const folderPath = path.join(bucketPath, folder);
-        if (!fs.existsSync(folderPath)) fs.mkdirSync(folderPath, { recursive: true });
+try {
+    if (!fs.existsSync(baseUploadDir)) fs.mkdirSync(baseUploadDir, { recursive: true });
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    for (const [bucket, folders] of Object.entries(bucketsConfig)) {
+        const bucketPath = path.join(baseUploadDir, bucket);
+        if (!fs.existsSync(bucketPath)) fs.mkdirSync(bucketPath, { recursive: true });
+        for (const folder of folders) {
+            const folderPath = path.join(bucketPath, folder);
+            if (!fs.existsSync(folderPath)) fs.mkdirSync(folderPath, { recursive: true });
+        }
     }
+} catch (e) {
+    console.log('Skip folder init:', e.message);
 }
 
-// ✅ PERBAIKAN: Upload ke folder temp dulu
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, tempDir);
+        try {
+            if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+            cb(null, tempDir);
+        } catch (e) { cb(e); }
     },
-    filename: (req, file, cb) => {
-        cb(null, Date.now() + '-' + file.originalname);
-    }
+    filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname)
 });
 const upload = multer({ storage });
 
 app.get('/api/buckets', (req, res) => res.json(bucketsConfig));
 
-// ✅ PERBAIKAN: Pindahkan file ke bucket/folder yang benar
 app.post('/api/upload', upload.single('file'), (req, res) => {
     try {
         const { bucket, folder } = req.body;
-        console.log('Upload request:', { bucket, folder, file: req.file?.originalname });
-
-        if (!bucket || !folder) {
-            return res.status(400).json({ success: false, message: 'Pilih bucket dan folder terlebih dahulu!' });
-        }
-        if (!req.file) {
-            return res.status(400).json({ success: false, message: 'Tidak ada file yang diterima!' });
-        }
-
+        if (!bucket || !folder) return res.status(400).json({ success: false, message: 'Pilih bucket & folder!' });
+        if (!req.file) return res.status(400).json({ success: false, message: 'Tidak ada file!' });
         const destPath = path.join(baseUploadDir, bucket, folder);
         if (!fs.existsSync(destPath)) fs.mkdirSync(destPath, { recursive: true });
-
-        const oldPath = req.file.path;
-        const newPath = path.join(destPath, req.file.originalname);
-        fs.renameSync(oldPath, newPath);
-
-        res.json({
-            success: true,
-            message: 'File berhasil diunggah!',
-            file: { name: req.file.originalname, bucket, folder }
-        });
+        fs.renameSync(req.file.path, path.join(destPath, req.file.originalname));
+        res.json({ success: true, message: 'File berhasil diunggah!', file: req.file });
     } catch (error) {
-        console.error('Upload error:', error);
         res.status(500).json({ success: false, message: error.message });
     }
 });
@@ -84,11 +69,7 @@ app.get('/api/files/:bucket/:folder', (req, res) => {
     if (!fs.existsSync(dirPath)) return res.json([]);
     const files = fs.readdirSync(dirPath).map(filename => {
         const stats = fs.statSync(path.join(dirPath, filename));
-        return {
-            name: filename,
-            size: (stats.size / 1024).toFixed(2) + ' KB',
-            url: `/uploads/${bucket}/${folder}/${encodeURIComponent(filename)}`
-        };
+        return { name: filename, size: (stats.size / 1024).toFixed(2) + ' KB', url: `/uploads/${bucket}/${folder}/${encodeURIComponent(filename)}` };
     });
     res.json(files);
 });
@@ -101,17 +82,12 @@ app.get('/api/search', (req, res) => {
     for (const bucket of Object.keys(bucketsConfig)) {
         const bucketPath = path.join(baseUploadDir, bucket);
         if (fs.existsSync(bucketPath)) {
-            const folders = fs.readdirSync(bucketPath);
-            for (const folder of folders) {
+            for (const folder of fs.readdirSync(bucketPath)) {
                 const folderPath = path.join(bucketPath, folder);
                 if (fs.statSync(folderPath).isDirectory()) {
-                    const files = fs.readdirSync(folderPath);
-                    for (const file of files) {
+                    for (const file of fs.readdirSync(folderPath)) {
                         if (file.toLowerCase().includes(searchLower)) {
-                            results.push({
-                                bucket, folder, name: file,
-                                url: `/uploads/${bucket}/${folder}/${encodeURIComponent(file)}`
-                            });
+                            results.push({ bucket, folder, name: file, url: `/uploads/${bucket}/${folder}/${encodeURIComponent(file)}` });
                         }
                     }
                 }
@@ -123,10 +99,9 @@ app.get('/api/search', (req, res) => {
 
 app.use('/uploads', express.static(baseUploadDir));
 
-const PORT = process.env.PORT || 3000;
 module.exports = app;
 
 if (require.main === module) {
-  const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
+    const PORT = process.env.PORT || 3000;
+    app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
 }
