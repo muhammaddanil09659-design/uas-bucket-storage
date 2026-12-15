@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Simulasi Bucket Storage - UAS Cloud Computing</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .drop-zone { border: 2px dashed #ccc; border-radius: 10px; padding: 30px; text-align: center; background: #f8f9fa; transition: 0.3s; }
+        .drop-zone.dragover { background: #e9ecef; border-color: #0d6efd; }
+        .file-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid #eee; }
+    </style>
+</head>
+<body class="bg-light">
+    <div class="container py-5">
+        <h2 class="text-center mb-4">☁️ Aplikasi Simulasi Bucket Storage</h2>
+        <p class="text-center text-muted">UAS Cloud Computing - Universitas Pamulang</p>
+        <div class="row">
+            <div class="col-md-5">
+                <div class="card p-3 mb-3">
+                    <h5>1. Pilih Lokasi Penyimpanan</h5>
+                    <label class="form-label">Bucket:</label>
+                    <select id="bucketSelect" class="form-select mb-2" onchange="loadFolders()"></select>
+                    <label class="form-label">Folder:</label>
+                    <select id="folderSelect" class="form-select mb-3"></select>
+                    <h5>2. Unggah File</h5>
+                    <div class="drop-zone" id="dropZone">
+                        <p class="mb-2">Drag & Drop file di sini atau</p>
+                        <input type="file" id="fileInput" class="form-control" accept=".pdf,.docx,.xlsx,.jpg">
+                        <button class="btn btn-primary mt-2 w-100" onclick="uploadFile()">Unggah File</button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-7">
+                <div class="card p-3 mb-3">
+                    <h5>🔍 Fitur Pencarian</h5>
+                    <div class="input-group">
+                        <input type="text" id="searchInput" class="form-control" placeholder="Cari nama file...">
+                        <button class="btn btn-success" onclick="searchFile()">Cari</button>
+                    </div>
+                </div>
+                <div class="card p-3">
+                    <h5>📁 Daftar File di <span id="currentLocation" class="text-primary">-</span></h5>
+                    <div id="fileList" class="mt-2"><p class="text-muted">Belum ada file.</p></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        let bucketsData = {};
+        async function init() {
+            const res = await fetch('/api/buckets');
+            bucketsData = await res.json();
+            const sel = document.getElementById('bucketSelect');
+            for (const b in bucketsData) {
+                const opt = document.createElement('option');
+                opt.value = b; opt.textContent = b;
+                sel.appendChild(opt);
+            }
+            loadFolders();
+        }
+        function loadFolders() {
+            const b = document.getElementById('bucketSelect').value;
+            const sel = document.getElementById('folderSelect');
+            sel.innerHTML = '';
+            bucketsData[b].forEach(f => {
+                const opt = document.createElement('option');
+                opt.value = f; opt.textContent = f;
+                sel.appendChild(opt);
+            });
+            loadFiles();
+        }
+        async function loadFiles() {
+            const b = document.getElementById('bucketSelect').value;
+            const f = document.getElementById('folderSelect').value;
+            document.getElementById('currentLocation').textContent = `${b} / ${f}`;
+            const res = await fetch(`/api/files/${b}/${f}`);
+            const files = await res.json();
+            const list = document.getElementById('fileList');
+            list.innerHTML = files.length === 0 ? '<p class="text-muted">Folder kosong.</p>' :
+                files.map(x => `<div class="file-item"><div><strong>📄 ${x.name}</strong><br><small>${x.size}</small></div><a href="${x.url}" target="_blank" class="btn btn-sm btn-outline-primary">Lihat/Download</a></div>`).join('');
+        }
+        async function uploadFile() {
+            const file = document.getElementById('fileInput').files[0];
+            if (!file) return alert('Pilih file terlebih dahulu!');
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('bucket', document.getElementById('bucketSelect').value);
+            fd.append('folder', document.getElementById('folderSelect').value);
+            const res = await fetch('/api/upload', { method: 'POST', body: fd });
+            const r = await res.json();
+            if (r.success) { alert('File berhasil diunggah!'); document.getElementById('fileInput').value = ''; loadFiles(); }
+        }
+        async function searchFile() {
+            const q = document.getElementById('searchInput').value;
+            if (!q) return alert('Masukkan kata kunci pencarian!');
+            const res = await fetch(`/api/search?query=${encodeURIComponent(q)}`);
+            const results = await res.json();
+            document.getElementById('currentLocation').textContent = `Hasil Pencarian: "${q}"`;
+            document.getElementById('fileList').innerHTML = results.length === 0 ? '<p class="text-muted">File tidak ditemukan.</p>' :
+                results.map(x => `<div class="file-item"><div><strong>📄 ${x.name}</strong><br><small class="text-muted">Lokasi: ${x.bucket} / ${x.folder}</small></div><a href="${x.url}" target="_blank" class="btn btn-sm btn-outline-primary">Lihat</a></div>`).join('');
+        }
+        const dz = document.getElementById('dropZone');
+        dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+        dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+        dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('dragover'); document.getElementById('fileInput').files = e.dataTransfer.files; });
+        document.getElementById('folderSelect').addEventListener('change', loadFiles);
+        init();
+    </script>
+</body>
+</html>
