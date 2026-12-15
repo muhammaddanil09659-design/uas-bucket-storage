@@ -8,8 +8,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static('public'));
-
+app.use(express.static(path.join(__dirname, 'project-bucket-storage', 'public')));
 const bucketsConfig = {
     'bucket-akademik': ['Data_Mahasiswa', 'Data_Nilai', 'Kartu_Rencana_Studi', 'Transkrip_Nilai'],
     'bucket-dosen': ['Data_Dosen', 'RPS', 'Materi_Pengajaran'],
