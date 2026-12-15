@@ -124,4 +124,9 @@ app.get('/api/search', (req, res) => {
 app.use('/uploads', express.static(baseUploadDir));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
+module.exports = app;
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
+}
